@@ -7,6 +7,7 @@
 #include <Windows.h>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 using namespace libZPlay;
 
@@ -56,6 +57,7 @@ private:
     ZPlay* m_player;
     CDTrackList m_tracks;
     int32_t m_currentTrack;
+    std::vector<int32_t> m_queuedTracks;
     int32_t m_timeFormat;
     int32_t m_notifyMessage;
     HWND m_notifyHwnd;

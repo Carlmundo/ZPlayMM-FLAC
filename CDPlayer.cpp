@@ -181,6 +181,12 @@ int32_t CDPlayer::getNumTracks()
 
 int32_t CDPlayer::getCurrentTrack()
 {
+    TStreamStatus status = {};
+    m_player->GetStatus(&status);
+    if (status.nSongIndex >= 0 &&
+        static_cast<size_t>(status.nSongIndex) < m_queuedTracks.size()) {
+        return m_queuedTracks[status.nSongIndex];
+    }
     return m_currentTrack;
 }
 
@@ -238,9 +244,7 @@ int32_t CDPlayer::getPosition(int32_t index)
 void CDPlayer::getCurrentPosition(CDTime& position)
 {
     // get current track index
-    TStreamStatus streamStatus;
-    m_player->GetStatus(&streamStatus);
-    int32_t index = m_currentTrack + streamStatus.nSongIndex;
+    int32_t index = getCurrentTrack();
 
     if (m_timeFormat == MCI_FORMAT_TMSF) {
         // start at second 0
@@ -367,6 +371,7 @@ void CDPlayer::play(int32_t from, int32_t to)
     if (!m_player->Close()) {
         throw WinMMError(m_player->GetError(), MCIERR_HARDWARE);
     }
+    m_queuedTracks.clear();
 
     LOG_TRACE("Playing from %d:%d to %d:%d", fromTime.track,
         fromTime.seconds, toTime.track, toTime.seconds);
@@ -391,14 +396,14 @@ void CDPlayer::play(int32_t from, int32_t to)
     }
 
     for (int32_t i = fromTime.track; i <= toTime.track; i++) {
-        // cancel if the playlist contains an unplayable track
-        if (!m_tracks.isAudio(i)) {
-            return;
-        }
-
         // if the end position is the beginning of the next track, don't add it
         if (i == toTime.track && toTime.seconds == 0) {
             break;
+        }
+
+        // Missing files and data tracks must not cancel the audio already queued.
+        if (!m_tracks.isAudio(i)) {
+            continue;
         }
 
         const CDTrack& track = m_tracks.get(i);
@@ -407,9 +412,13 @@ void CDPlayer::play(int32_t from, int32_t to)
         if (!m_player->AddFile(track.path.c_str(), track.format)) {
             throw WinMMError(m_player->GetError(), MCIERR_HARDWARE);
         }
+        m_queuedTracks.push_back(i);
     }
 
-    m_currentTrack = fromTime.track;
+    if (m_queuedTracks.empty()) {
+        throw WinMMError(MCIERR_OUTOFRANGE);
+    }
+    m_currentTrack = m_queuedTracks.front();
 
     // seek to start position
     if (fromTime.seconds > 0) {
